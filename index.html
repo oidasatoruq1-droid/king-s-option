@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KING’s Option - オンラインパーティーゲーム</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- React & Babel -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body class="bg-slate-950 text-slate-100">
+  <div id="root"></div>
+
+  <!-- Firebase SDK (Compat版でHTML単体動作に対応) -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo } = React;
+
+    // ==========================================
+    // Firebase 初期化（あなたのプロジェクト設定を組み込み済み）
+    // ==========================================
+    const firebaseConfig = {
+      apiKey: "AIzaSyCQSngRbgH0u1sspbPoD_xesuwyNVjXEWI",
+      authDomain: "king-s-option.firebaseapp.com",
+      projectId: "king-s-option",
+      storageBucket: "king-s-option.firebasestorage.app",
+      messagingSenderId: "692600450324",
+      appId: "1:692600450324:web:2ddeb48b69bec42abc2601",
+      measurementId: "G-ZTH1LSZWL1"
+    };
+
+    if (!firebase.apps.length) {
+      firebase.initializeApp(firebaseConfig);
+    }
+    const auth = firebase.auth();
+    const db = firebase.firestore();
+
+    // シンプルなアイコン表示用コンポーネント
+    const Icon = ({ name, className = "w-5 h-5" }) => {
+      useEffect(() => {
+        if (window.lucide) window.lucide.createIcons();
+      });
+      return <i data-lucide={name} className={className}></i>;
+    };
+
+    // ==========================================
+    // Q01〜Q80 全80問 4択お題データ
+    // ==========================================
+    const QUESTION_LIST = [
+      { id: "Q01", category: "日常・ライフスタイル", question: "1週間の休暇がもらえたら？", options: { A: "国内旅行", B: "海外旅行", C: "自宅で趣味に没頭", D: "友人や家族と過ごす" } },
+      { id: "Q02", category: "日常・ライフスタイル", question: "住むならどんな場所？", options: { A: "便利な都会", B: "静かな田舎", C: "海の近く", D: "自然豊かな山の近く" } },
+      { id: "Q03", category: "日常・ライフスタイル", question: "毎日食べるなら？", options: { A: "寿司", B: "焼肉", C: "ラーメン", D: "カレー" } },
+      { id: "Q04", category: "日常・ライフスタイル", question: "自由時間が3時間できたら？", options: { A: "寝る", B: "外出する", C: "趣味に使う", D: "誰かと過ごす" } },
+      { id: "Q05", category: "人間関係・コミュニケーション", question: "友人と遊ぶなら？", options: { A: "2人でじっくり話す", B: "3〜5人で遊ぶ", C: "大人数で盛り上がる", D: "一人で過ごす" } },
+      { id: "Q06", category: "人間関係・コミュニケーション", question: "友人にされて最も嬉しいことは？", options: { A: "悩みを聞いてくれる", B: "自分を褒めてくれる", C: "遊びに誘ってくれる", D: "困ったときに助けてくれる" } },
+      { id: "Q07", category: "人間関係・コミュニケーション", question: "初対面の人と仲良くなるきっかけは？", options: { A: "共通の趣味", B: "共通の友人", C: "何気ない雑談", D: "一緒に何かを経験する" } },
+      { id: "Q08", category: "人間関係・コミュニケーション", question: "友人との待ち合わせで許せる遅刻は？", options: { A: "5分まで", B: "15分まで", C: "30分まで", D: "事前連絡があれば気にしない" } },
+      { id: "Q09", category: "性格・価値観", question: "自分に一つ能力を追加できるなら？", options: { A: "記憶力", B: "コミュニケーション能力", C: "判断力", D: "集中力" } },
+      { id: "Q10", category: "性格・価値観", question: "どちらかといえば自分は？", options: { A: "慎重派", B: "直感派", C: "計画派", D: "気分派" } },
+      { id: "Q11", category: "性格・価値観", question: "褒められるなら？", options: { A: "頭がいい", B: "面白い", C: "優しい", D: "頼りになる" } },
+      { id: "Q12", category: "性格・価値観", question: "自分に最も近いと思うのは？", options: { A: "負けず嫌い", B: "マイペース", C: "好奇心旺盛", D: "心配性" } },
+      { id: "Q13", category: "もしも・仮定の世界", question: "1つだけ超能力を手に入れるなら？", options: { A: "瞬間移動", B: "時間停止", C: "空を飛ぶ", D: "他人の心を読める" } },
+      { id: "Q14", category: "もしも・仮定の世界", question: "100万円を自由に使えるなら？", options: { A: "旅行", B: "買い物", C: "貯金", D: "自己投資" } },
+      { id: "Q15", category: "もしも・仮定の世界", question: "1日だけ別の職業を体験できるなら？", options: { A: "芸能人", B: "プロスポーツ選手", C: "経営者", D: "研究者" } },
+      { id: "Q16", category: "もしも・仮定の世界", question: "どんな世界に住んでみたい？", options: { A: "魔法が使える世界", B: "恐竜が存在する世界", C: "宇宙旅行が当たり前の世界", D: "動物と会話できる世界" } },
+      { id: "Q17", category: "好み・感覚", question: "好きな季節は？", options: { A: "春", B: "夏", C: "秋", D: "冬" } },
+      { id: "Q18", category: "好み・感覚", question: "旅行で最も重視するものは？", options: { A: "食事", B: "景色", C: "観光・体験", D: "宿泊施設" } },
+      { id: "Q19", category: "好み・感覚", question: "好きな音楽を聴くときは？", options: { A: "歌詞を重視する", B: "メロディーを重視する", C: "リズムを重視する", D: "アーティストの雰囲気を重視する" } },
+      { id: "Q20", category: "好み・感覚", question: "どんな休日が理想？", options: { A: "朝から活動する充実した休日", B: "昼まで寝るのんびりした休日", C: "予定を詰め込む休日", D: "予定を決めない休日" } },
+      { id: "Q21", category: "日常・ライフスタイル", question: "朝起きて最初にすることは？", options: { A: "スマホを見る", B: "顔を洗う", C: "朝食を食べる", D: "しばらく布団から出ない" } },
+      { id: "Q22", category: "日常・ライフスタイル", question: "一生無料になるなら、どれがいい？", options: { A: "飲食店での食事", B: "国内の交通機関", C: "映画・ライブなどの娯楽", D: "ホテル・宿泊施設" } },
+      { id: "Q23", category: "日常・ライフスタイル", question: "無人島に1つだけ持っていくなら？", options: { A: "スマートフォン", B: "ナイフ", C: "テント", D: "大量の食料" } },
+      { id: "Q24", category: "日常・ライフスタイル", question: "コンビニに行くとき、最も楽しみなのは？", options: { A: "お菓子", B: "飲み物", C: "ホットスナック", D: "新商品" } },
+      { id: "Q25", category: "日常・ライフスタイル", question: "1年間、どれかを禁止されるなら？", options: { A: "SNS", B: "動画視聴", C: "外食", D: "ゲーム" } },
+      { id: "Q26", category: "人間関係・コミュニケーション", question: "誰かと仲良くなるうえで大切なのは？", options: { A: "笑いのツボが合う", B: "価値観が合う", C: "趣味が合う", D: "一緒にいて気を遣わない" } },
+      { id: "Q27", category: "人間関係・コミュニケーション", question: "グループで旅行に行くなら、自分の役割は？", options: { A: "計画を立てる人", B: "現地で案を出す人", C: "盛り上げる人", D: "周囲に合わせる人" } },
+      { id: "Q28", category: "人間関係・コミュニケーション", question: "友人から突然連絡が来たら？", options: { A: "すぐ返信する", B: "内容を見てから返信する", C: "時間があるときに返信する", D: "返信を忘れがち" } },
+      { id: "Q29", category: "人間関係・コミュニケーション", question: "どんな人に魅力を感じる？", options: { A: "知的な人", B: "面白い人", C: "優しい人", D: "行動力のある人" } },
+      { id: "Q30", category: "人間関係・コミュニケーション", question: "友人と意見が食い違ったら？", options: { A: "納得するまで話し合う", B: "相手の意見を尊重する", C: "自分の意見を通す", D: "その場では深追いしない" } },
+      { id: "Q31", category: "仮定・もしも", question: "1日だけ動物になれるなら？", options: { A: "猫", B: "鳥", C: "イルカ", D: "ライオン" } },
+      { id: "Q32", category: "仮定・もしも", question: "どれか1つを完璧に習得できるなら？", options: { A: "全言語を話せる", B: "あらゆる楽器を演奏できる", C: "どんなスポーツでも活躍できる", D: "どんな料理でも作れる" } },
+      { id: "Q33", category: "仮定・もしも", question: "未来を知れるなら？", options: { A: "1年後の自分", B: "10年後の自分", C: "50年後の世界", D: "自分の人生の結末" } },
+      { id: "Q34", category: "仮定・もしも", question: "どこかの時代に行けるなら？", options: { A: "恐竜がいた時代", B: "中世ヨーロッパ", C: "江戸時代", D: "100年後の未来" } },
+      { id: "Q35", category: "仮定・もしも", question: "一つだけ願いを叶えてもらえるなら？", options: { A: "大金持ちになる", B: "世界中の人と友達になる", C: "好きな能力を手に入れる", D: "どんな願いでも叶えられる力を得る" } },
+      { id: "Q36", category: "趣味・感覚・その他", question: "一番テンションが上がる瞬間は？", options: { A: "欲しかったものを手に入れたとき", B: "目標を達成したとき", C: "友人と盛り上がっているとき", D: "思いがけない幸運が起きたとき" } },
+      { id: "Q37", category: "趣味・感覚・その他", question: "好きな物語の展開は？", options: { A: "伏線が回収される", B: "主人公が逆転する", C: "予想外の結末を迎える", D: "登場人物の成長が描かれる" } },
+      { id: "Q38", category: "趣味・感覚・その他", question: "どんな才能が最も羨ましい？", options: { A: "圧倒的な記憶力", B: "芸術的なセンス", C: "人を惹きつける魅力", D: "何でも器用にこなす能力" } },
+      { id: "Q39", category: "趣味・感覚・その他", question: "一つだけ季節のイベントに参加するなら？", options: { A: "花見", B: "夏祭り", C: "ハロウィン", D: "クリスマス" } },
+      { id: "Q40", category: "趣味・感覚・その他", question: "自分の部屋に一つだけ追加するなら？", options: { A: "大きなテレビ", B: "快適なソファ", C: "高性能なパソコン", D: "豪華なベッド" } },
+      { id: "Q41", category: "グルメ・好み", question: "好きな食べ物を一つだけ一生無料で食べられるなら？", options: { A: "寿司", B: "焼肉", C: "ラーメン", D: "スイーツ" } },
+      { id: "Q42", category: "グルメ・好み", question: "飲み物を一つだけ選ぶなら？", options: { A: "水", B: "お茶", C: "コーヒー", D: "ジュース" } },
+      { id: "Q43", category: "グルメ・好み", question: "買い物で最も重視するのは？", options: { A: "価格", B: "品質", C: "デザイン", D: "ブランド" } },
+      { id: "Q44", category: "グルメ・好み", question: "外食するお店を決めるとき、最も重視するのは？", options: { A: "味", B: "価格", C: "雰囲気", D: "アクセスの良さ" } },
+      { id: "Q45", category: "グルメ・好み", question: "お菓子を一つだけ選ぶなら？", options: { A: "チョコレート", B: "ポテトチップス", C: "グミ", D: "アイスクリーム" } },
+      { id: "Q46", category: "学校・仕事・日常生活", question: "授業や会議で座るなら？", options: { A: "最前列", B: "前方の中央", C: "後方の中央", D: "最後列" } },
+      { id: "Q47", category: "学校・仕事・日常生活", question: "課題や仕事に取り組むなら？", options: { A: "早めに終わらせる", B: "毎日少しずつ進める", C: "締切直前に集中する", D: "気分が乗ったときに進める" } },
+      { id: "Q48", category: "学校・仕事・日常生活", question: "一緒に仕事や活動をするなら？", options: { A: "能力が高い人", B: "責任感が強い人", C: "コミュニケーションが上手な人", D: "発想が豊かな人" } },
+      { id: "Q49", category: "学校・仕事・日常生活", question: "休日の朝、予定より早く目が覚めたら？", options: { A: "そのまま起きる", B: "二度寝する", C: "スマホを見ながら過ごす", D: "早朝から外出する" } },
+      { id: "Q50", category: "学校・仕事・日常生活", question: "生活の中で一つだけ自動化できるなら？", options: { A: "掃除", B: "洗濯", C: "料理", D: "買い物" } },
+      { id: "Q51", category: "旅行・レジャー・娯楽", question: "旅行先で一番行きたい場所は？", options: { A: "歴史的な街並み", B: "大自然", C: "大都会", D: "テーマパーク" } },
+      { id: "Q52", category: "旅行・レジャー・娯楽", question: "一日中楽しむなら？", options: { A: "遊園地", B: "水族館", C: "動物園", D: "美術館" } },
+      { id: "Q53", category: "旅行・レジャー・娯楽", question: "映画を見るなら？", options: { A: "アクション", B: "コメディ", C: "ミステリー", D: "ファンタジー" } },
+      { id: "Q54", category: "旅行・レジャー・娯楽", question: "ライブやイベントに参加するなら？", options: { A: "音楽ライブ", B: "スポーツ観戦", C: "お笑いライブ", D: "展示会・フェス" } },
+      { id: "Q55", category: "旅行・レジャー・娯楽", question: "旅行の移動手段を一つ選ぶなら？", options: { A: "飛行機", B: "新幹線", C: "自動車", D: "船" } },
+      { id: "Q56", category: "習慣・個性・ユニーク", question: "自分の性格を一つだけ変えられるなら？", options: { A: "もっと積極的になる", B: "もっと冷静になる", C: "もっと楽観的になる", D: "もっと几帳面になる" } },
+      { id: "Q57", category: "習慣・個性・ユニーク", question: "何かを始めるとき、最も大切なのは？", options: { A: "とりあえず行動すること", B: "事前に情報を集めること", C: "目標を明確にすること", D: "一緒に取り組む仲間を見つけること" } },
+      { id: "Q58", category: "習慣・個性・ユニーク", question: "一日だけ誰かと入れ替われるなら？", options: { A: "好きな有名人", B: "世界的な大富豪", C: "一流のアスリート", D: "自分の身近な友人" } },
+      { id: "Q59", category: "習慣・個性・ユニーク", question: "どれか一つの感覚を今より鋭くできるなら？", options: { A: "視覚", B: "聴覚", C: "味覚", D: "嗅覚" } },
+      { id: "Q60", category: "習慣・個性・ユニーク", question: "もし自分の人生にタイトルをつけるなら？", options: { A: "挑戦", B: "冒険", C: "成長", D: "自由" } },
+      { id: "Q61", category: "ライフスタイル・価値観", question: "一つだけ家電を最新モデルに買い替えるなら？", options: { A: "スマートフォン", B: "パソコン", C: "テレビ", D: "冷蔵庫" } },
+      { id: "Q62", category: "ライフスタイル・価値観", question: "一番好きな時間帯は？", options: { A: "早朝", B: "午前中", C: "午後", D: "深夜" } },
+      { id: "Q63", category: "ライフスタイル・価値観", question: "何かを調べるとき、最初に使うのは？", options: { A: "Googleなどの検索エンジン", B: "YouTube", C: "SNS", D: "AIチャット" } },
+      { id: "Q64", category: "ライフスタイル・価値観", question: "どんな部屋に住みたい？", options: { A: "シンプルで機能的な部屋", B: "おしゃれで個性的な部屋", C: "趣味のものに囲まれた部屋", D: "広くて開放的な部屋" } },
+      { id: "Q65", category: "ライフスタイル・価値観", question: "一つだけ生活習慣を改善できるなら？", options: { A: "睡眠", B: "食生活", C: "運動", D: "時間の使い方" } },
+      { id: "Q66", category: "人間関係・社会", question: "人から相談されたとき、どうすることが多い？", options: { A: "解決策を考える", B: "まず話を聞く", C: "自分の経験を話す", D: "一緒に考える" } },
+      { id: "Q67", category: "人間関係・社会", question: "チームで成果を出すために最も重要なのは？", options: { A: "リーダーシップ", B: "メンバー同士の信頼", C: "個々の能力", D: "明確な目標" } },
+      { id: "Q68", category: "人間関係・社会", question: "どんな人と話してみたい？", options: { A: "自分と正反対の価値観を持つ人", B: "自分とよく似た価値観を持つ人", C: "自分より知識が豊富な人", D: "自分とは異なる人生経験を持つ人" } },
+      { id: "Q69", category: "人間関係・社会", question: "友人からプレゼントをもらうなら？", options: { A: "実用的なもの", B: "自分の好みに合ったもの", C: "手作りのもの", D: "予想外のサプライズ" } },
+      { id: "Q70", category: "人間関係・社会", question: "人から最も信頼されるのはどんな人だと思う？", options: { A: "約束を守る人", B: "嘘をつかない人", C: "困ったときに助けてくれる人", D: "言動に一貫性がある人" } },
+      { id: "Q71", category: "想像・選択", question: "一つだけ世界中で有名になれるなら？", options: { A: "スポーツの才能", B: "音楽の才能", C: "発明や研究の成果", D: "社会への貢献" } },
+      { id: "Q72", category: "想像・選択", question: "どんな場所で一週間過ごしてみたい？", options: { A: "豪華客船", B: "高級ホテル", C: "山奥のログハウス", D: "海辺のヴィラ" } },
+      { id: "Q73", category: "想像・選択", question: "一つだけ過去の出来事を見られるなら？", options: { A: "自分が生まれた日", B: "歴史上の大事件", C: "家族の若い頃", D: "人類が誕生した瞬間" } },
+      { id: "Q74", category: "想像・選択", question: "どんな乗り物に乗ってみたい？", options: { A: "宇宙船", B: "潜水艦", C: "超高速列車", D: "巨大飛行船" } },
+      { id: "Q75", category: "想像・選択", question: "一つだけ特別な権利を得られるなら？", options: { A: "世界中どこでも無料で旅行できる", B: "世界中のあらゆる施設に入れる", C: "どんな人とも直接会える", D: "どんな言語の本でも読める" } },
+      { id: "Q76", category: "趣味・感覚・変化球", question: "どんなゲームが好き？", options: { A: "頭脳戦・パズル", B: "アクション・対戦", C: "RPG・育成", D: "運・駆け引き" } },
+      { id: "Q77", category: "趣味・感覚・変化球", question: "一つだけ天候を自由に選べるなら？", options: { A: "快晴", B: "曇り", C: "雨", D: "雪" } },
+      { id: "Q78", category: "趣味・感覚・変化球", question: "自分の名前を自由に変更できるなら？", options: { A: "今の名前のまま", B: "親が考えていた別の名前", C: "自分で考えた名前", D: "名前を持たない" } },
+      { id: "Q79", category: "趣味・感覚・変化球", question: "どれか一つを極められるなら？", options: { A: "人を笑わせること", B: "人を感動させること", C: "人を説得すること", D: "人を安心させること" } },
+      { id: "Q80", category: "趣味・感覚・変化球", question: "自分の人生に一つだけ追加できるなら？", options: { A: "何度でも挑戦できる機会", B: "いつでも相談できる相手", C: "どこへでも行ける自由", D: "何もしなくても満たされる時間" } }
+    ];
+
+    const OPTION_KEYS = ["A", "B", "C", "D"];
+
+    function App() {
+      const [playerId, setPlayerId] = useState(null);
+      const [playerName, setPlayerName] = useState("");
+      const [roomCodeInput, setRoomCodeInput] = useState("");
+      const [currentRoomCode, setCurrentRoomCode] = useState(null);
+      const [roomState, setRoomState] = useState(null);
+      const [selectedChoice, setSelectedChoice] = useState(null);
+      const [copied, setCopied] = useState(false);
+      const [showRules, setShowRules] = useState(false);
+      const [errorMsg, setErrorMsg] = useState("");
+      const [loading, setLoading] = useState(false);
+
+      // 匿名ログイン初期化
+      useEffect(() => {
+        auth.signInAnonymously().catch((err) => {
+          console.error("Auth Error:", err);
+          setErrorMsg("通信の初期化に失敗しました。Firebaseの匿名認証を確認してください。");
+        });
+        const unsubscribe = auth.onAuthStateChanged((user) => {
+          if (user) setPlayerId(user.uid);
+        });
+        return () => unsubscribe();
+      }, []);
+
+      // Firestore リアルタイム同期
+      useEffect(() => {
+        if (!currentRoomCode) return;
+        const unsubscribe = db.collection("rooms").doc(currentRoomCode).onSnapshot((doc) => {
+          if (doc.exists) {
+            setRoomState(doc.data());
+          } else {
+            setErrorMsg("ルームが解散されたか存在しません。");
+            setCurrentRoomCode(null);
+            setRoomState(null);
+          }
+        });
+        return () => unsubscribe();
+      }, [currentRoomCode]);
+
+      // オンラインでのルーム状態更新
+      const updateRoom = async (newState) => {
+        if (!newState || !newState.code) return;
+        await db.collection("rooms").doc(newState.code).set(newState);
+      };
+
+      const isHost = roomState?.hostId === playerId;
+      const isKing = roomState?.kingId === playerId;
+
+      // 新規ルーム作成
+      const handleCreateRoom = async () => {
+        if (!playerId) return setErrorMsg("サーバーに接続中です。少々お待ちください...");
+        if (!playerName.trim()) return setErrorMsg("プレイヤー名を入力してください");
+        setErrorMsg("");
+        setLoading(true);
+        try {
+          const code = Math.floor(1000 + Math.random() * 9000).toString();
+          const initialRoom = {
+            code,
+            hostId: playerId,
+            status: "lobby",
+            totalRounds: 7,
+            currentRound: 1,
+            usedQuestionIds: [],
+            currentQuestion: null,
+            kingId: null,
+            players: [{ id: playerId, name: playerName.trim(), score: 0, isBot: false }],
+            answers: {}
+          };
+          await db.collection("rooms").doc(code).set(initialRoom);
+          setCurrentRoomCode(code);
+        } catch (e) {
+          setErrorMsg("ルーム作成エラー: " + e.message);
+        } finally {
+          setLoading(false);
+        }
+      };
+
+      // 既存ルーム参加
+      const handleJoinRoom = async () => {
+        if (!playerId) return setErrorMsg("サーバーに接続中です。少々お待ちください...");
+        if (!playerName.trim()) return setErrorMsg("プレイヤー名を入力してください");
+        const code = roomCodeInput.trim();
+        if (!code) return setErrorMsg("ルームIDを入力してください");
+        setErrorMsg("");
+        setLoading(true);
+        try {
+          const docRef = db.collection("rooms").doc(code);
+          const doc = await docRef.get();
+          if (!doc.exists) {
+            setErrorMsg("指定されたルームが見つかりません。IDを確認してください。");
+            setLoading(false);
+            return;
+          }
+          const room = doc.data();
+          if (room.status !== "lobby") {
+            setErrorMsg("このルームはすでにゲームが進行中です");
+            setLoading(false);
+            return;
+          }
+          const exists = room.players.some((p) => p.id === playerId);
+          if (!exists) {
+            room.players.push({ id: playerId, name: playerName.trim(), score: 0, isBot: false });
+            await docRef.set(room);
+          }
+          setCurrentRoomCode(code);
+        } catch (e) {
+          setErrorMsg("参加エラー: " + e.message);
+        } finally {
+          setLoading(false);
+        }
+      };
+
+      // テスト用CPUプレイヤー追加
+      const handleAddBot = () => {
+        if (!roomState || !isHost) return;
+        const botNames = ["アリス(CPU)", "ボブ(CPU)", "チャーリー(CPU)", "デイジー(CPU)", "エリック(CPU)"];
+        const usedNames = roomState.players.map((p) => p.name);
+        const nextName = botNames.find((n) => !usedNames.includes(n)) || `ゲスト${roomState.players.length + 1}(CPU)`;
+        const botId = "bot_" + Math.random().toString(36).substring(2, 7);
+        updateRoom({
+          ...roomState,
+          players: [...roomState.players, { id: botId, name: nextName, score: 0, isBot: true }]
+        });
+      };
+
+      // ラウンド数変更
+      const handleChangeRounds = (rounds) => {
+        if (!roomState || !isHost) return;
+        updateRoom({ ...roomState, totalRounds: rounds });
+      };
+
+      // ラウンド開始
+      const startRound = (baseRoom, roundNum) => {
+        const randomIndex = Math.floor(Math.random() * baseRoom.players.length);
+        const selectedKing = baseRoom.players[randomIndex];
+
+        let availableQuestions = QUESTION_LIST.filter((q) => !baseRoom.usedQuestionIds.includes(q.id));
+        if (availableQuestions.length === 0) availableQuestions = QUESTION_LIST;
+        const pickedQuestion = availableQuestions[Math.floor(Math.random() * availableQuestions.length)];
+
+        const initialAnswers = {};
+        baseRoom.players.forEach((p) => {
+          if (p.isBot) {
+            initialAnswers[p.id] = OPTION_KEYS[Math.floor(Math.random() * OPTION_KEYS.length)];
+          }
+        });
+
+        setSelectedChoice(null);
+
+        const nextRoom = {
+          ...baseRoom,
+          status: "answering",
+          currentRound: roundNum,
+          kingId: selectedKing.id,
+          currentQuestion: pickedQuestion,
+          usedQuestionIds: [...baseRoom.usedQuestionIds, pickedQuestion.id],
+          answers: initialAnswers
+        };
+
+        if (Object.keys(initialAnswers).length === nextRoom.players.length) {
+          updateRoom({ ...nextRoom, status: "revealing" });
+        } else {
+          updateRoom(nextRoom);
+        }
+      };
+
+      // ゲーム開始
+      const handleStartGame = () => {
+        if (!roomState || !isHost || roomState.players.length < 2) return;
+        const resetPlayers = roomState.players.map((p) => ({ ...p, score: 0 }));
+        startRound({ ...roomState, players: resetPlayers, usedQuestionIds: [] }, 1);
+      };
+
+      // 4択回答送信（最新データを取得して安全に更新）
+      const handleSubmitChoice = async () => {
+        if (!selectedChoice || !roomState) return;
+        const docRef = db.collection("rooms").doc(roomState.code);
+        await db.runTransaction(async (transaction) => {
+          const doc = await transaction.get(docRef);
+          if (!doc.exists) return;
+          const latest = doc.data();
+          const updatedAnswers = { ...latest.answers, [playerId]: selectedChoice };
+          const nextStatus = Object.keys(updatedAnswers).length >= latest.players.length ? "revealing" : "answering";
+          transaction.update(docRef, { answers: updatedAnswers, status: nextStatus });
+        });
+      };
+
+      // 得点確定＆次ラウンドへ
+      const handleConfirmRoundScores = () => {
+        if (!roomState || (!isKing && !isHost)) return;
+        const kingChoice = roomState.answers[roomState.kingId];
+
+        const updatedPlayers = roomState.players.map((p) => {
+          if (p.id === roomState.kingId) return { ...p, score: p.score + 1 };
+          if (roomState.answers[p.id] === kingChoice) return { ...p, score: p.score + 2 };
+          return p;
+        });
+
+        const roomWithScores = { ...roomState, players: updatedPlayers };
+        if (roomState.currentRound >= roomState.totalRounds) {
+          updateRoom({ ...roomWithScores, status: "result" });
+        } else {
+          startRound(roomWithScores, roomState.currentRound + 1);
+        }
+      };
+
+      // ロビーへ戻る
+      const handleBackToLobby = () => {
+        if (!roomState || !isHost) return;
+        const resetPlayers = roomState.players.map((p) => ({ ...p, score: 0 }));
+        updateRoom({
+          ...roomState,
+          status: "lobby",
+          currentRound: 1,
+          usedQuestionIds: [],
+          currentQuestion: null,
+          kingId: null,
+          players: resetPlayers,
+          answers: {}
+        });
+      };
+
+      const copyRoomCode = () => {
+        if (!roomState?.code) return;
+        navigator.clipboard.writeText(roomState.code);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      };
+
+      const rankedPlayers = useMemo(() => {
+        if (!roomState?.players) return [];
+        return [...roomState.players].sort((a, b) => b.score - a.score);
+      }, [roomState?.players]);
+
+      const topScore = rankedPlayers.length > 0 ? rankedPlayers[0].score : 0;
+      const kingPlayer = roomState?.players?.find((p) => p.id === roomState.kingId);
+      const currentQ = roomState?.currentQuestion;
+      const hasAnswered = roomState?.answers && roomState.answers[playerId];
+      const answeredCount = roomState?.answers ? Object.keys(roomState.answers).length : 0;
+
+      return (
+        <div className="min-h-screen bg-slate-950 text-slate-100 font-sans selection:bg-amber-500 selection:text-slate-950 flex flex-col">
+          {/* ヘッダー */}
+          <header className="border-b border-slate-800/80 bg-slate-900/70 backdrop-blur-md sticky top-0 z-20">
+            <div className="max-w-3xl mx-auto px-4 h-16 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-400 to-amber-600 flex items-center justify-center shadow-lg shadow-amber-500/20 text-slate-950 font-black">
+                  👑
+                </div>
+                <div>
+                  <h1 className="font-extrabold tracking-tight text-lg bg-gradient-to-r from-amber-200 via-amber-400 to-yellow-500 bg-clip-text text-transparent">
+                    KING’s Option
+                  </h1>
+                  <p className="text-[10px] text-slate-400 tracking-wider uppercase">
+                    ONLINE • {QUESTION_LIST.length} Questions
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {roomState && (
+                  <button
+                    onClick={copyRoomCode}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-mono transition"
+                  >
+                    <span className="text-slate-400">ROOM:</span>
+                    <span className="font-bold text-amber-400">{roomState.code}</span>
+                    <span className="text-[10px] text-emerald-400">{copied ? "✓" : "📋"}</span>
+                  </button>
+                )}
+                <button
+                  onClick={() => setShowRules(true)}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 text-xs font-bold transition"
+                >
+                  ？ ルール
+                </button>
+              </div>
+            </div>
+          </header>
+
+          {/* メインコンテンツ */}
+          <main className="flex-1 max-w-3xl w-full mx-auto px-4 py-6 flex flex-col justify-center">
+            {/* 1. トップ画面 */}
+            {!roomState && (
+              <div className="space-y-6">
+                <div className="text-center space-y-2 py-4">
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-medium mb-2">
+                    ✨ キングの選択肢（Option）を読み切れ！
+                  </div>
+                  <h2 className="text-3xl sm:text-4xl font-black tracking-tight text-white">
+                    KING’s Option
+                  </h2>
+                  <p className="text-slate-400 text-sm max-w-md mx-auto">
+                    毎ラウンドランダムに選ばれる「KING」がA〜Dのどれを選ぶか予想しよう。見事一致すれば2ポイント獲得！
+                  </p>
+                </div>
+
+                <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-5">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">
+                      あなたのニックネーム
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={12}
+                      value={playerName}
+                      onChange={(e) => setPlayerName(e.target.value)}
+                      placeholder="例：たろう"
+                      className="w-full px-4 py-3 rounded-xl bg-slate-950 border border-slate-700 focus:border-amber-400 focus:outline-none text-white placeholder-slate-600 transition"
+                    />
+                  </div>
+
+                  {errorMsg && (
+                    <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs">
+                      {errorMsg}
+                    </div>
+                  )}
+
+                  <div className="grid sm:grid-cols-2 gap-4 pt-2">
+                    <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800 flex flex-col justify-between space-y-4">
+                      <div>
+                        <h3 className="font-bold text-base text-amber-400">👑 新しく部屋を作る</h3>
+                        <p className="text-xs text-slate-400 mt-1">
+                          ホストとしてルームを作成し、友達を招待します。
+                        </p>
+                      </div>
+                      <button
+                        onClick={handleCreateRoom}
+                        disabled={loading}
+                        className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold text-sm shadow-lg shadow-amber-500/20 transition"
+                      >
+                        {loading ? "作成中..." : "ルームを作成 →"}
+                      </button>
+                    </div>
+
+                    <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800 flex flex-col justify-between space-y-4">
+                      <div>
+                        <h3 className="font-bold text-base text-sky-400">👥 部屋に参加する</h3>
+                        <p className="text-xs text-slate-400 mt-1">
+                          共有された4桁のルームIDを入力して参加します。
+                        </p>
+                      </div>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          maxLength={4}
+                          value={roomCodeInput}
+                          onChange={(e) => setRoomCodeInput(e.target.value)}
+                          placeholder="1234"
+                          className="w-24 px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 focus:border-sky-400 focus:outline-none text-center font-mono font-bold text-white"
+                        />
+                        <button
+                          onClick={handleJoinRoom}
+                          disabled={loading}
+                          className="flex-1 py-2.5 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm transition"
+                        >
+                          参加する
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* 2. ロビー画面 */}
+            {roomState && roomState.status === "lobby" && (
+              <div className="space-y-6">
+                <div className="bg-gradient-to-br from-slate-900 to-slate-900/60 border border-amber-500/30 rounded-2xl p-6 text-center space-y-3">
+                  <p className="text-xs font-semibold text-amber-400 uppercase tracking-widest">
+                    ROOM ID をみんなに共有しよう
+                  </p>
+                  <div className="flex items-center justify-center gap-3">
+                    <span className="text-4xl sm:text-5xl font-black font-mono tracking-widest text-white">
+                      {roomState.code}
+                    </span>
+                    <button
+                      onClick={copyRoomCode}
+                      className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-400 text-xs font-bold transition"
+                    >
+                      {copied ? "コピー完了！" : "IDをコピー"}
+                    </button>
+                  </div>
+                  <p className="text-xs text-slate-400">
+                    ※このページのURLと4桁のIDを友達に送れば、スマホやPCから一緒に遊べます！
+                  </p>
+                </div>
+
+                {/* ラウンド数設定 */}
+                <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-bold text-slate-200">ラウンド数設定</span>
+                    {!isHost && <span className="text-xs text-slate-400">ホストが選択中</span>}
+                  </div>
+                  <div className="grid grid-cols-3 gap-3">
+                    {[
+                      { count: 5, label: "短時間", desc: "サクッと5戦" },
+                      { count: 7, label: "標準", desc: "おすすめ7戦" },
+                      { count: 10, label: "じっくり", desc: "白熱の10戦" }
+                    ].map((opt) => {
+                      const active = roomState.totalRounds === opt.count;
+                      return (
+                        <button
+                          key={opt.count}
+                          disabled={!isHost}
+                          onClick={() => handleChangeRounds(opt.count)}
+                          className={`p-3 rounded-xl border text-left transition ${
+                            active
+                              ? "bg-amber-500/15 border-amber-400 text-amber-300"
+                              : "bg-slate-950/60 border-slate-800 text-slate-400 hover:border-slate-700"
+                          }`}
+                        >
+                          <div className="text-lg font-black">{opt.count} <span className="text-xs font-normal">ラウンド</span></div>
+                          <div className="text-xs font-bold mt-0.5">{opt.label}</div>
+                          <div className="text-[11px] opacity-75">{opt.desc}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 参加プレイヤー一覧 */}
+                <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-bold text-slate-200">
+                      👥 参加プレイヤー（{roomState.players.length}人）
+                    </h3>
+                    {isHost && (
+                      <button
+                        onClick={handleAddBot}
+                        className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-sky-300 border border-slate-700 transition"
+                      >
+                        🤖 + テスト用CPU追加
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    {roomState.players.map((p) => (
+                      <div
+                        key={p.id}
+                        className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800"
+                      >
+                        <div className="flex items-center gap-2 truncate">
+                          <span className="text-xs">{p.isBot ? "🤖" : "🟢"}</span>
+                          <span className="text-sm font-medium truncate">{p.name}</span>
+                        </div>
+                        {p.id === roomState.hostId && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">
+                            HOST
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {isHost ? (
+                  <button
+                    onClick={handleStartGame}
+                    disabled={roomState.players.length < 2}
+                    className="w-full py-4 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 disabled:opacity-40 text-slate-950 font-black text-base shadow-xl shadow-amber-500/20 transition"
+                  >
+                    {roomState.players.length < 2
+                      ? "2人以上でゲームを開始できます"
+                      : `▶ ゲームスタート！（全${roomState.totalRounds}ラウンド）`}
+                  </button>
+                ) : (
+                  <div className="text-center py-4 rounded-2xl bg-slate-900/60 border border-slate-800 text-sm text-slate-400">
+                    ホストがゲームを開始するのを待っています...
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 3. 回答選択フェーズ */}
+            {roomState && roomState.status === "answering" && currentQ && (
+              <div className="space-y-5">
+                <div className="flex items-center justify-between bg-slate-900 border border-slate-800 rounded-2xl px-4 py-3">
+                  <div className="text-xs font-bold text-amber-400">
+                    ROUND {roomState.currentRound} / {roomState.totalRounds}
+                  </div>
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="text-slate-400">今回のKING:</span>
+                    <span className="px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 font-bold">
+                      👑 {kingPlayer?.name}
+                    </span>
+                  </div>
+                </div>
+
+                <div className={`p-4 rounded-2xl border text-center ${
+                  isKing
+                    ? "bg-amber-500/15 border-amber-400 text-amber-200"
+                    : "bg-sky-500/10 border-sky-500/30 text-sky-200"
+                }`}>
+                  <p className="font-bold text-sm">
+                    {isKing
+                      ? "👑 あなたが今回のKINGです！自分の直感で1つ選んでください（無条件で+1点）"
+                      : `🔮 ${kingPlayer?.name}（KING）がどれを選ぶか予想しよう！（一致で+2点）`}
+                  </p>
+                </div>
+
+                <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-5 shadow-xl">
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300">
+                      {currentQ.category}
+                    </span>
+                    <h2 className="text-xl sm:text-2xl font-black text-white pt-1">
+                      {currentQ.question}
+                    </h2>
+                  </div>
+
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    {OPTION_KEYS.map((key) => {
+                      const isSelected = (hasAnswered || selectedChoice) === key;
+                      return (
+                        <button
+                          key={key}
+                          disabled={!!hasAnswered}
+                          onClick={() => setSelectedChoice(key)}
+                          className={`p-4 rounded-xl border text-left transition flex items-center gap-3 ${
+                            isSelected
+                              ? "bg-amber-500/20 border-amber-400 text-white shadow-lg shadow-amber-500/10"
+                              : "bg-slate-950 border-slate-800 hover:border-slate-600 text-slate-300"
+                          } ${hasAnswered ? "cursor-default" : "cursor-pointer"}`}
+                        >
+                          <span className={`w-8 h-8 rounded-lg flex items-center justify-center font-black text-sm shrink-0 ${
+                            isSelected ? "bg-amber-400 text-slate-950" : "bg-slate-800 text-slate-400"
+                          }`}>
+                            {key}
+                          </span>
+                          <span className="font-bold text-sm sm:text-base">{currentQ.options[key]}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {!hasAnswered ? (
+                    <button
+                      onClick={handleSubmitChoice}
+                      disabled={!selectedChoice}
+                      className="w-full py-3.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 disabled:opacity-40 text-slate-950 font-black text-base transition"
+                    >
+                      この選択肢で決定！
+                    </button>
+                  ) : (
+                    <div className="text-center py-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-sm font-bold">
+                      ✓ 回答完了！他のプレイヤーを待っています（{answeredCount} / {roomState.players.length}人）
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* 4. 一斉オープン・結果発表フェーズ */}
+            {roomState && roomState.status === "revealing" && currentQ && (
+              <div className="space-y-5">
+                <div className="bg-slate-900 border border-amber-500/40 rounded-2xl p-6 text-center space-y-3 shadow-xl">
+                  <div className="text-xs font-bold text-amber-400 uppercase tracking-widest">
+                    ROUND {roomState.currentRound} 結果オープン！
+                  </div>
+                  <h2 className="text-lg sm:text-xl font-bold text-white">{currentQ.question}</h2>
+
+                  <div className="mt-4 p-4 rounded-xl bg-gradient-to-r from-amber-500/20 via-amber-500/10 to-amber-500/20 border border-amber-400/50">
+                    <div className="text-xs text-amber-300 font-bold mb-1">
+                      👑 KING（{kingPlayer?.name}）の選択
+                    </div>
+                    <div className="text-2xl font-black text-amber-400">
+                      {roomState.answers[roomState.kingId]}：{currentQ.options[roomState.answers[roomState.kingId]]}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+                  <h3 className="text-sm font-bold text-slate-300">みんなの回答と獲得ポイント</h3>
+                  <div className="space-y-2">
+                    {roomState.players.map((p) => {
+                      const ans = roomState.answers[p.id];
+                      const isCurrentKing = p.id === roomState.kingId;
+                      const isMatch = !isCurrentKing && ans === roomState.answers[roomState.kingId];
+                      return (
+                        <div
+                          key={p.id}
+                          className={`flex items-center justify-between p-3.5 rounded-xl border ${
+                            isCurrentKing
+                              ? "bg-amber-500/10 border-amber-500/40"
+                              : isMatch
+                              ? "bg-emerald-500/10 border-emerald-500/40"
+                              : "bg-slate-950 border-slate-800"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <span className="font-bold text-sm text-white">
+                              {isCurrentKing && "👑 "}{p.name}
+                            </span>
+                            <span className="text-xs px-2 py-0.5 rounded bg-slate-800 text-slate-300">
+                              {ans}：{currentQ.options[ans]}
+                            </span>
+                          </div>
+                          <div>
+                            {isCurrentKing && (
+                              <span className="text-xs font-black text-amber-400">+1 pt (KING)</span>
+                            )}
+                            {isMatch && (
+                              <span className="text-xs font-black text-emerald-400">🎉 一致！ +2 pt</span>
+                            )}
+                            {!isCurrentKing && !isMatch && (
+                              <span className="text-xs text-slate-500">不一致 (+0 pt)</span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {(isKing || isHost) ? (
+                  <button
+                    onClick={handleConfirmRoundScores}
+                    className="w-full py-4 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-base shadow-xl transition"
+                  >
+                    {roomState.currentRound >= roomState.totalRounds
+                      ? "🏆 最終結果を見る！"
+                      : `次のラウンドへ（${roomState.currentRound + 1} / ${roomState.totalRounds}）→`}
+                  </button>
+                ) : (
+                  <div className="text-center py-4 rounded-2xl bg-slate-900/60 border border-slate-800 text-sm text-slate-400">
+                    KINGまたはホストが次のラウンドへ進めるのを待っています...
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 5. 最終結果画面 */}
+            {roomState && roomState.status === "result" && (
+              <div className="space-y-6">
+                <div className="text-center space-y-2 py-4">
+                  <div className="text-4xl">🏆</div>
+                  <h2 className="text-3xl font-black text-amber-400">FINAL RESULT</h2>
+                  <p className="text-sm text-slate-400">全{roomState.totalRounds}ラウンド終了！</p>
+                </div>
+
+                <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-3 shadow-xl">
+                  {rankedPlayers.map((p, idx) => {
+                    const isWinner = p.score === topScore;
+                    return (
+                      <div
+                        key={p.id}
+                        className={`flex items-center justify-between p-4 rounded-xl border ${
+                          isWinner
+                            ? "bg-gradient-to-r from-amber-500/20 to-yellow-500/10 border-amber-400"
+                            : "bg-slate-950 border-slate-800"
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <span className={`w-7 h-7 rounded-full flex items-center justify-center font-black text-xs ${
+                            isWinner ? "bg-amber-400 text-slate-950" : "bg-slate-800 text-slate-400"
+                          }`}>
+                            {idx + 1}
+                          </span>
+                          <span className="font-bold text-base text-white">
+                            {isWinner && "👑 "}{p.name}
+                          </span>
+                        </div>
+                        <div className="text-xl font-black text-amber-400">
+                          {p.score} <span className="text-xs font-normal text-slate-400">pt</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {isHost ? (
+                  <button
+                    onClick={handleBackToLobby}
+                    className="w-full py-4 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-bold text-base transition"
+                  >
+                    🔄 ロビーに戻ってもう一度遊ぶ
+                  </button>
+                ) : (
+                  <div className="text-center py-4 rounded-2xl bg-slate-900/60 border border-slate-800 text-sm text-slate-400">
+                    ホストがロビーに戻るのを待っています...
+                  </div>
+                )}
+              </div>
+            )}
+          </main>
+
+          {/* ルールモーダル */}
+          {showRules && (
+            <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+              <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-6 space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-black text-lg text-amber-400">👑 KING’s Option ルール</h3>
+                  <button onClick={() => setShowRules(false)} className="text-slate-400 hover:text-white font-bold">
+                    ✕
+                  </button>
+                </div>
+                <ul className="space-y-2.5 text-sm text-slate-300">
+                  <li>1. 毎ラウンド、プレイヤーの中から完全ランダムで1人が<strong>「KING」</strong>に選ばれます。</li>
+                  <li>2. 出題された4択（A〜D）に対し、KINGは「自分の答え」を、他のプレイヤーは<strong>「KINGがどれを選ぶか」</strong>を予想して選びます。</li>
+                  <li>3. 全員が選び終わると一斉オープン！</li>
+                  <li>4. <strong>KINGは無条件で +1点</strong>、KINGと選択が一致したプレイヤーは<strong>それぞれ +2点</strong>を獲得します。</li>
+                  <li>5. 設定ラウンド数終了後、最もポイントが高いプレイヤーの優勝！</li>
+                </ul>
+                <button
+                  onClick={() => setShowRules(false)}
+                  className="w-full py-2.5 rounded-xl bg-amber-500 text-slate-950 font-bold text-sm"
+                >
+                  閉じる
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById("root"));
+    root.render(<App />);
+  </script>
+</body>
+</html>
